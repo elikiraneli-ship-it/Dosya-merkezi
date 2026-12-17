@@ -13,4 +13,8 @@ Türkçe, tek HTML dosyalı çift panelli dosya gezgini arayüzü.
 
 `index.html` dosyasını modern bir tarayıcıda açın. Yerel klasör erişimi için tarayıcının File System Access API desteği gerekebilir. Android klasör entegrasyonu Android WebView uygulama köprüsüne bağlıdır.
 
-> Not: APK içindeki arayüz güncellendi; ancak imzalı/kurulabilir bir APK derlemesi bu kaynak deposunun parçası değildir.
+## Android APK
+
+[Düzeltilmiş APK dosyasını indir](./CiftPanelDosyaGezgini-hepsi-duzeltilmis-v2.apk). Paket kimliği `com.alihoca.dosyagezgini.manusfix` olduğundan özgün uygulamayla yan yana kurulabilir. APK; basılı tutarak yeniden adlandırma, başka uygulamayla açma ve WPS ile düzenleme köprülerini içerir. Kurulum öncesinde Android'in istediği bilinmeyen uygulama yükleme iznini vermeniz gerekebilir.
+
+APK'nın imza doğrulaması ve arşiv bütünlüğü derleme ortamında kontrol edilmiştir; fiziksel cihazda kurulum testi yapılmamıştır. Entegrasyon ayrıntıları için [ENTEGRASYON-REHBERI.md](./ENTEGRASYON-REHBERI.md) dosyasına bakın.
