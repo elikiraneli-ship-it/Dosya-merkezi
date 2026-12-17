@@ -321,3 +321,28 @@ Bu çalışma alanında yalnızca APK dosyası ve HTML asset’i bulunuyor. Kotl
 - Düzenleme uygulamasının yazma izni yoksa işlem salt okunur kalabilir veya hata verebilir.
 - MIME tipi bulunmayan dosyalarda `*/*` kullanılır.
 - Geçersiz URI, desteklenmeyen sağlayıcı veya eşleşen uygulama yoksa arayüz hata mesajı gösterir.
+
+
+## 8. Yüklü uygulamalar / temel uygulama yöneticisi
+
+**Ekle → Telefondaki yüklü uygulamalar** menüsü, Android tarafında başlatılabilir (launcher etkinliği olan) uygulamaları ad ve paket kimliğiyle listeler. Listedeki **Aç** düğmesi seçilen uygulamayı başlatır. Bu, MT Manager benzeri temel uygulama listeleme/başlatma akışıdır; MT Manager'ın tüm özelliklerini (APK yeniden derleme, imzalama, root erişimi vb.) sağlamaz.
+
+Android 11+ paket görünürlüğü filtresini aşmak için APK manifestinde uygulama düğümünden önce şu izin bulunmalıdır:
+
+```xml
+<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+```
+
+Bu normal manifest iznidir; kurulumda çalışma zamanı onayı açılmaz. Google Play dağıtımı için `QUERY_ALL_PACKAGES` kullanımı politika kapsamında kısıtlıdır; APK doğrudan yükleme için kullanılabilir. Uygulama sadece başlatılabilir uygulamaları döndürür; paket adı ve görünen uygulama adını içerir.
+
+WebView köprüsüne eklenmesi gereken JavaScript arayüzü metotları:
+
+```kotlin
+@JavascriptInterface
+fun listInstalledApps(): String // JSON: [{"label":"...","packageName":"..."}]
+
+@JavascriptInterface
+fun launchInstalledApp(packageName: String): Boolean
+```
+
+Depodaki HTML, JSON listesini güvenli biçimde metne dönüştürüp gösterir; uygulama adları/paket kimlikleri HTML olarak çalıştırılmaz. Android köprüsü olmayan tarayıcı sürümünde bu menü öğesi destek uyarısı verir.
