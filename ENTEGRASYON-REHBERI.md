@@ -131,7 +131,7 @@ function openRenameDialog(p, item) {
 
 Güncel uygulamadaki sürüm aynı zamanda boş/geçersiz adları ve yinelenen adları denetler. Web File System API’de dosya adı değişimi taşıma ile, klasör adı değişimi destek varsa `move()` ile yapılır.
 
-## 3. “Başka uygulamayla aç” menü seçeneği
+## 3. “Aç” ve “Düzenle” menü seçenekleri
 
 `showPopover()` içindeki seçenek dizisine şu satırı ekleyin. Her satırın sonunda virgül olmalıdır; son satırda da JavaScript biçimi için virgül kullanılabilir.
 
@@ -141,16 +141,17 @@ const options = [
   ['file', 'Dosya(lar) seç', () => openFileInput(p)],
   ['archive', 'ZIP / PPTX / APK aç', () => openArchiveInput(p)],
   ['folder', 'Bu panel için klasör seç', () => chooseDirectory(p)],
-  ['open', 'WPS / Başka uygulamayla aç', () => openExternal(p)]
+  ['open', 'WPS / Başka uygulamayla aç', () => openExternal(p, 'view')],
+  ['file', 'WPS ile düzenle', () => openExternal(p, 'edit')]
 ];
 ```
 
 `icons` nesnesinde `open` simgesi tanımlı olmalıdır. Mevcut gezginde `icons.open` zaten mevcut.
 
-Aşağıdaki işlev, etkin panelde seçili ilk öğeyi Android’e iletir. Aynı anda çoklu seçim varsa yalnızca ilk seçili öğe dış uygulamaya gönderilir.
+İşlev, etkin panelde seçili ilk öğeyi Android’e iletir. `view` modu `ACTION_VIEW`, `edit` modu `ACTION_EDIT` çağrısı yapar. Çoklu seçim varsa yalnızca ilk seçili öğe gönderilir. Klasörler düzenleme kipinde desteklenmez.
 
 ```javascript
-function openExternal(p) {
+function openExternal(p, mode = 'view') {
   const selected = p.items.filter(item => p.selected.has(item.id));
   if (!selected.length) {
     setNotice('Önce açmak istediğin dosya veya klasörü seç.', 'warn');
@@ -158,11 +159,17 @@ function openExternal(p) {
   }
 
   const item = selected[0];
-  if (p.mode !== 'androidfs' || !window.AndroidBridge?.openWithExternalApp) {
+  const method = mode === 'edit' ? 'editWithExternalApp' : 'openWithExternalApp';
+  if (p.mode !== 'androidfs' || !window.AndroidBridge?.[method]) {
     setNotice(
       'Harici uygulamayla açma yalnızca AndroidBridge içeren uygulamada çalışır.',
       'warn'
     );
+    return;
+  }
+
+  if (mode === 'edit' && item.kind === 'dir') {
+    setNotice('Klasörler düzenleme uygulamasında açılamaz.', 'warn');
     return;
   }
 
@@ -171,21 +178,25 @@ function openExternal(p) {
     : (item.mimeType || '*/*');
 
   try {
-    const opened = AndroidBridge.openWithExternalApp(item.uri, mimeType);
+    const opened = AndroidBridge[method](item.uri, mimeType);
     if (!opened) {
-      setNotice('Bu öğeyi açabilecek bir uygulama bulunamadı.', 'error');
+      setNotice(mode === 'edit'
+        ? 'Bu dosyayı düzenleyebilecek bir uygulama bulunamadı.'
+        : 'Bu öğeyi açabilecek bir uygulama bulunamadı.', 'error');
     }
   } catch (error) {
-    setNotice(error.message || 'Harici uygulama açılamadı.', 'error');
+    setNotice(error.message || (mode === 'edit'
+      ? 'Düzenleme uygulaması açılamadı.'
+      : 'Harici uygulama açılamadı.'), 'error');
   }
 }
 ```
 
-Dosya satırına önce bir kez dokunarak seçin. Sonra **Ekle → WPS / Başka uygulamayla aç** yolunu izleyin. Android’de `mimeType` bilinmiyorsa `*/*` gönderilir; sistem uygulama seçiciyi gösterir.
+Dosya satırına önce bir kez dokunarak seçin. Sonra **Ekle → WPS / Başka uygulamayla aç** ile görüntüleme, **Ekle → WPS ile düzenle** ile düzenleme akışını başlatın. Android’de `mimeType` bilinmiyorsa `*/*` gönderilir; sistem uygulama seçiciyi gösterir.
 
 ## 4. Kotlin WebView köprüsü
 
-Aşağıdaki iki metodu mevcut `AndroidBridge` sınıfına ekleyin. Örnek, sınıfta `context: Context` özelliğinin bulunduğunu varsayar. `@JavascriptInterface` metotları için `android.webkit.JavascriptInterface` import’u gereklidir.
+Aşağıdaki üç metodu mevcut `AndroidBridge` sınıfına ekleyin. Örnek, sınıfta `context: Context` özelliğinin bulunduğunu varsayar. `@JavascriptInterface` metotları için `android.webkit.JavascriptInterface` import’u gereklidir.
 
 ```kotlin
 import android.content.Context
@@ -231,6 +242,26 @@ class AndroidBridge(private val context: Context) {
             false
         }
     }
+
+    @JavascriptInterface
+    fun editWithExternalApp(uriString: String, mimeType: String?): Boolean {
+        return try {
+            val uri = Uri.parse(uriString)
+            val editIntent = Intent(Intent.ACTION_EDIT).apply {
+                setDataAndType(uri, mimeType?.takeIf { it.isNotBlank() } ?: "*/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val chooser = Intent.createChooser(editIntent, "Düzenlemek için aç...").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 }
 ```
 
@@ -266,16 +297,16 @@ contentResolver.takePersistableUriPermission(treeUri, flags)
 
 Seçici, kalıcı izin desteği sunan `ACTION_OPEN_DOCUMENT_TREE` akışıyla açılmalıdır. Alt öğelerin URI’ları listeleme köprisi tarafından üretildiğinde, JSON içinde HTML’e `uri` olarak gönderilmelidir. Kotlin tarafındaki `listDirectory`, `readFileBase64` ve `renameDocument` aynı URI biçimini kullanmalıdır.
 
-Dış uygulamayla açma için öğenin URI’si `file://` değil, sağlayıcının `content://` URI’si olmalıdır. Alıcı uygulamaya okuma izni `FLAG_GRANT_READ_URI_PERMISSION` ile verilir. Yazma bayrağı yalnızca sağlayıcı bu öğe için yazma izni veriyorsa anlamlıdır; gerekli değilse `FLAG_GRANT_WRITE_URI_PERMISSION` kaldırılabilir.
+Dış uygulamayla açma ve düzenleme için öğenin URI’si `file://` değil, sağlayıcının `content://` URI’si olmalıdır. Alıcı uygulamaya okuma izni `FLAG_GRANT_READ_URI_PERMISSION` ile verilir. Düzenleme için ayrıca yazma izni gerekir. Sağlayıcı yazma iznini vermemişse uygulama dosyayı salt okunur açabilir veya işlemi reddedebilir.
 
 ## 6. Birleştirme ve APK derleme adımları
 
 1. Güncel [`index.html`](./index.html) dosyasını Android projesinin WebView asset dizinine kopyalayın. Tipik yol `app/src/main/assets/index.html` olur.
-2. `openExternal(p)` ve menü seçeneğinin HTML’de yer aldığını doğrulayın.
-3. İki `@JavascriptInterface` metodunu WebView’e bağlanan `AndroidBridge` sınıfına ekleyin.
+2. `openExternal(p, mode)` ve iki menü seçeneğinin HTML’de yer aldığını doğrulayın.
+3. Üç `@JavascriptInterface` metodunu WebView’e bağlanan `AndroidBridge` sınıfına ekleyin.
 4. `androidx.documentfile:documentfile` bağımlılığını ve AndroidX ayarlarını kontrol edin.
 5. Uygulamayı Android Studio’dan derleyip kendi uygulama anahtarınızla imzalayın. Mevcut uygulama üzerine güncelleme kuracaksanız aynı application ID ve aynı imza anahtarı gerekir.
-6. APK’yı kurup gerçek bir Android klasöründe yeniden adlandırma ve dış uygulamaya gönderme işlemlerini deneyin.
+6. APK’yı kurup gerçek bir Android klasöründe yeniden adlandırma, görüntüleme ve düzenleme işlemlerini deneyin.
 
 Bu çalışma alanında yalnızca APK dosyası ve HTML asset’i bulunuyor. Kotlin kaynaklı Android Studio projesi yok; bu yüzden burada yapılan HTML değişiklikleri tek başına Kotlin köprüsünü APK’ya eklemez. Köprü metotlarını APK’ya dahil etmek için asıl Android projesinde derleme gerekir.
 
@@ -286,6 +317,7 @@ Bu çalışma alanında yalnızca APK dosyası ve HTML asset’i bulunuyor. Kotl
 - Arşiv içeriğinde uzun basınca salt okunur uyarısı çıkar.
 - Android klasöründe uzun basma sonrası `renameDocument` çağrılır ve liste yenilenir.
 - Dosya seçildikten sonra menüde **WPS / Başka uygulamayla aç** görünür.
-- Android’de uyumlu uygulama varsa sistem uygulama seçicisi açılır.
+- Android’de uyumlu uygulama varsa `ACTION_VIEW` veya `ACTION_EDIT` seçicisi açılır.
+- Düzenleme uygulamasının yazma izni yoksa işlem salt okunur kalabilir veya hata verebilir.
 - MIME tipi bulunmayan dosyalarda `*/*` kullanılır.
 - Geçersiz URI, desteklenmeyen sağlayıcı veya eşleşen uygulama yoksa arayüz hata mesajı gösterir.
